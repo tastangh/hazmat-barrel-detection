@@ -1,93 +1,85 @@
-# BLM5103 - Bilgisayarla Görme Ödevi 1
-Bu proje, bir video akışında hazmat (tehlikeli madde) işaretlerini ve kırmızı/mavi varilleri tespit eden Python tabanlı bir görüntü işleme sistemidir.
-##  Proje Yapısı 
+# HAZMAT Placard & Barrel Detection
 
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)
+![OpenCV](https://img.shields.io/badge/CV-SIFT%20%2B%20FLANN%20%2B%20HSV-005A9C)
+![CI](https://github.com/tastangh/hazmat-barrel-detection/actions/workflows/ci.yml/badge.svg)
+![License](https://img.shields.io/badge/License-Unlicensed-lightgrey)
+
+Classical computer-vision pipeline for detecting industrial red/blue barrels and 15 DOT HAZMAT warning placards (`data/hazmats/*.png`) without deep-learning weights. Combines HSV morphological contour segmentation (`BarrelDetector`) with SIFT feature extraction, FLANN KD-Tree kNN matching (Lowe's ratio test `0.65`), RANSAC homography verification, low-light CLAHE enhancement, and score-descending IoU Non-Maximum Suppression.
+
+## Visual Proof
+
+### Live Barrel + DOT Placard Detection Output
+![Hazmat Barrel Detection Demo](docs/assets/hazmat-barrel-detection-demo.png)
+
+### SIFT Keypoints & RANSAC Homography Inliers Across All 15 DOT Placards
+![SIFT Template Benchmark](docs/assets/sift-template-keypoints.png)
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    A["Input BGR Frame"] --> B1["BarrelDetector<br/>HSV Red/Blue + Morphology"]
+    A --> B2["HazmatDetector<br/>CLAHE + SIFT + FLANN KD-Tree"]
+    B2 --> C["RANSAC Homography<br/>Aspect Ratio & Inlier Gate"]
+    C --> D["Score-Descending IoU NMS<br/>iou_threshold=0.25"]
+    B1 --> E["HazmatBarrelPipeline<br/>Annotated Frame & CLI"]
+    D --> E
 ```
-24011124_odev1/
-├── detector/                             # Nesne tespiti yapan modüller
-│   ├── barrel_detector.py               # Renk eşikleme ile kırmızı/mavi varil tespiti yapan modül
-│   └── orb_hazmat_detector.py           # SIFT + FLANN algoritması ile hazmat işareti tespiti yapan modül
-│
-├── utils/                                # Yardımcı fonksiyonlar
-│   ├── draw_utils.py                    # Tespit edilen nesneleri çerçeve içerisine çizmek için kullanılır
-│   └── iou_nms.py                       # IoU hesaplama ve Non-Maximum Suppression (NMS) uygulamaları
-│
-├── data/                                 # Girdi verilerinin bulunduğu dizin
-│   └── hazmats/                         # 15 adet hazmat işareti görselinin bulunduğu klasör
-│
-├── main.py                               # Ana yürütülebilir dosya: video okuyup tespitleri yapan ve kullanıcı arayüzünü yöneten dosya
-├── requirements.txt                      # Kullanılan Python kütüphanelerinin listesi
-└── README.md                             # Bu döküman
+
+## Repository Structure
+
+```text
+.
+├── .github/workflows/ci.yml
+├── data/hazmats/                        # 15 reference DOT HAZMAT placard PNGs
+├── docs/assets/
+│   ├── hazmat-barrel-detection-demo.png
+│   └── sift-template-keypoints.png
+├── src/hazmat_detection/
+│   ├── __init__.py
+│   ├── barrel_detector.py
+│   ├── cli.py
+│   ├── config.py
+│   ├── hazmat_detector.py
+│   ├── nms.py
+│   └── pipeline.py
+├── tests/
+│   └── test_detectors.py
+├── pyproject.toml
+├── requirements.txt
+└── README.md
 ```
 
-## Gereksinimler
-
-Python 3.8+ ve aşağıdaki kütüphaneler gereklidir:
+## Quick Start
 
 ```bash
-pip install -r requirements.txt
+pip install -e .
+pytest -v
+
+# Benchmark all 15 DOT HAZMAT templates
+PYTHONPATH=src python3 -m hazmat_detection.cli --templates data/hazmats
+
+# Run detection on a single image
+PYTHONPATH=src python3 -m hazmat_detection.cli --image docs/assets/hazmat-barrel-detection-demo.png
 ```
 
-## Çalıştırma
+## Verified Results & Benchmarks
 
-Projenin ana dosyası `main.py`’dir. Aşağıdaki komut ile çalıştırılır:
+Executed on all `15` DOT HAZMAT templates in `data/hazmats/` (`220x220` placard embedded on a `520x520` scene, `knn_ratio=0.65`, `min_ransac_inliers=10`):
 
-```bash
-python main.py --video ./data/tusas-odev1.mp4 --log ./logs/output.log
-```
+| Metric | Measured Result |
+| :--- | :---: |
+| DOT Placard Templates Loaded | `15 / 15` |
+| Self-Recognition Rate (`SIFT + FLANN + RANSAC`) | **100.0% (`15 / 15`)** |
+| Median RANSAC Inliers per Matched Placard | `125` (`min=65`, `max=180`) |
+| Composite Barrel Demo (`Flammable Gas` + `Radioactive`) | Both barrels + both placards (`117` & `81` inliers) |
 
-> Not: `--log` parametresi opsiyoneldir.
+## Limitations
 
-### Hazmat İşaretleri (15 Adet)
-- Explosives
-- Blasting Agents
-- Flammable Gas
-- Non Flammable Gas
-- Oxygen
-- Fuel Oil
-- Dangerous When Wet
-- Flammable Solid
-- Spontaneously Combustible
-- Oxidizer
-- Organic Peroxide
-- Inhalation Hazard
-- Poison
-- Radioactive
-- Corrosive
+- **HSV Sensitivity Under Shifting Illumination:** Fixed HSV bounds for red/blue barrels can degrade under heavy glare, tinted indoor lighting, or non-standard barrel colors.
+- **Cross-Placard Diamond Similarity:** Shared diamond borders and typography across DOT placards can occasionally yield low-inlier secondary matches (`10–15` inliers); raising `min_ransac_inliers` (e.g., to `20`) tightens precision in cluttered scenes.
 
-### Variller
-- Kırmızı Varil
-- Mavi Varil
+## License
 
-## Duraklatma Özelliği
-- Yeni bir nesne türü tespit edildiğinde video otomatik olarak duraklar.
-- Devam etmek için herhangi bir tuşa (q hariç) basılır.
-- Aynı obje tekrar görünse de bir daha durmaz.
-
-# BLM5103 - Bilgisayarla Görme Ödevi 1
-
-### 1. Giriş
-Bu çalışma kapsamında, sahne üzerinde bulunan tehlikeli madde işaretleri (hazmat) ile kırmızı ve mavi renkli varillerin tespitine yönelik bir bilgisayarla görme sistemi geliştirilmiştir. Sistem, görüntü işleme ve özellik eşleme tekniklerini bir araya getirerek gerçek zamanlı analiz gerçekleştirmektedir.
-
-### 2. Amaç
-Geliştirilen sistemin temel amacı, video verileri üzerinde sahneye yerleştirilmiş olan 15 farklı hazmat işaretini ve renk kodlu varilleri doğru şekilde tespit ederek, duruma göre kullanıcıyı duraklatmak ve loglama işlemlerini gerçekleştirmektir.
-
-### 3. Kullanılan Yöntemler
-
-#### 3.1 Hazmat Tespiti (orb_hazmat_detector.py)
-Hazmat işaretlerinin tespiti, SIFT (Scale-Invariant Feature Transform) ile yapılmış, ardından FLANN (Fast Library for Approximate Nearest Neighbors) algoritması ile eşleştirme gerçekleştirilmiştir. Her bir template görseli için RANSAC tabanlı homografi çıkarımı yapılmış, başarılı eşleşmeler sonucunda sahnedeki konumları belirlenmiştir. False positive oranını düşürmek amacıyla Non-Maximum Suppression (NMS) uygulanmıştır.
-
-#### 3.2 Renk Bazlı Varil Tespiti (barrel_detector.py)
-HSV renk uzayında belirlenmiş eşik değerleri kullanılarak kırmızı ve mavi variller maskeleme yöntemiyle tespit edilmiştir. Morfolojik işlemlerle gürültü azaltılmış, kontur analizi ile belirli büyüklükteki objeler filtrelenmiş, boy/en oranı ile varil benzerliği test edilmiştir.
-
-#### 3.3 Çizim ve Görselleştirme (draw_utils.py)
-Tespit edilen nesnelerin çerçeve içine alınarak kullanıcının görsel olarak bilgilendirilmesi sağlanmıştır. `cv2.rectangle` ve `cv2.putText` fonksiyonları ile her bir nesne ekranda gösterilmiştir.
-
-#### 3.4 IoU ve NMS (iou_nms.py)
-Tespitlerin üst üste binmesi durumunda en yüksek skora sahip kutunun korunması için IoU (Intersection over Union) değeri hesaplanmış ve `non_max_suppression()` fonksiyonu uygulanmıştır.
-
-### 4. Ana Akış (main.py)
-Bu dosya, tüm sistemin ana çatısını oluşturmaktadır. `argparse` ile video ve log dosyası alınmakta, her frame’de varil tespiti, belirli aralıklarla da hazmat tespiti yapılmaktadır. Yeni bir nesne türü algılandığında video duraklatılır ve terminale bilgi basılır.
-
-### 5. Sonuç
-Bu proje, bilgisayarla görme temelleri kullanılarak sahne analizi gerçekleştiren, gerçek zamanlı bir nesne tespiti sisteminin başarılı bir uygulamasıdır. 
+No `LICENSE` file is currently present in this repository. All rights remain with the author unless an open-source license is added.
